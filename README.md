@@ -3,14 +3,14 @@
 配送管理システムから配送実績を取り込み、拠点別の配送品質と地域別の物量を集計するパイプラインです。
 
 ```
-配送管理システム ──(毎時)──▶ a7_bronze_shipments ─┐
+配送管理システム ──(5分)──▶ a7_bronze_shipments ─┐
                              a7_bronze_depots    ─┼─▶ a7_silver_deliveries ─┬─▶ a7_gold_depot_daily
                              a7_bronze_drivers   ─┘                        └─▶ a7_gold_region_volume
 ```
 
 | ジョブ | 起動 | 内容 |
 |---|---|---|
-| `a7_ingest_shipments_job` | 毎時 5 分（Asia/Tokyo） | 1 時間分の配送実績を `a7_bronze_shipments` に追記する |
+| `a7_ingest_shipments_job` | 5 分ごと | 5 分間の配送実績を `a7_bronze_shipments` に追記する |
 | `a7_transform_delivery_job` | `a7_bronze_shipments` の更新 | silver と gold を作り直す |
 
 - カタログ・スキーマ：`demo_hatakeyama_catalog.a7_genie_zero_ops`

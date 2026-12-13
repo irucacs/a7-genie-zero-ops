@@ -17,22 +17,22 @@ targets:
 
 resources:
   jobs:
-    # 上流：配送管理システムからの取り込み（毎時）
+    # 上流：配送管理システムからの取り込み（5 分ごと）
     a7_ingest_job:
       name: a7_ingest_shipments_job
-      description: 配送管理システムから 1 時間分の配送実績を取り込み、a7_bronze_shipments に追記する
+      description: 配送管理システムから 5 分間の配送実績を取り込み、a7_bronze_shipments に追記する
       git_source:
         git_url: ${var.a7_git_url}
         git_provider: gitHub
         git_branch: ${var.a7_git_branch}
       schedule:
-        quartz_cron_expression: "0 5 * * * ?"
+        quartz_cron_expression: "0 0/5 * * * ?"
         timezone_id: Asia/Tokyo
         pause_status: UNPAUSED
       max_concurrent_runs: 1
       parameters:
         - name: hours
-          default: "1"
+          default: ""
       tasks:
         - task_key: a7_ingest_shipments
           notebook_task:

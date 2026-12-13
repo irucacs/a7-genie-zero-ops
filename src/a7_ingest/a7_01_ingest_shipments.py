@@ -2,12 +2,12 @@
 # MAGIC %md
 # MAGIC # 配送実績の取り込み（bronze）
 # MAGIC
-# MAGIC 配送管理システムから、直近 1 時間に完了した配送の実績を取り込み、`a7_bronze_shipments` に追記します。
+# MAGIC 配送管理システムから、直近 5 分間に完了した配送の実績を取り込み、`a7_bronze_shipments` に追記します。
 # MAGIC 配送管理システムの代わりに、ダミーデータを生成しています。
 # MAGIC
 # MAGIC - 拠点マスタ `a7_bronze_depots`、ドライバーマスタ `a7_bronze_drivers` は、無いときだけ作成します。
-# MAGIC - 1 時間あたり 400〜600 件の配送実績を追記します。
-# MAGIC - ウィジェット `hours` で、さかのぼる時間数を指定できます（初回ロード用。通常は 1）。
+# MAGIC - 5 分あたり 35〜50 件（1 時間あたり 400〜600 件）の配送実績を追記します。
+# MAGIC - ウィジェット `hours` で、さかのぼる時間数を指定できます（初回ロード用）。空のときは直近 5 分だけを取り込みます。
 
 # COMMAND ----------
 
@@ -21,8 +21,11 @@ from pyspark.sql import types as T
 CATALOG = "demo_hatakeyama_catalog"
 SCHEMA = "a7_genie_zero_ops"
 
-dbutils.widgets.text("hours", "1")
-HOURS = int(dbutils.widgets.get("hours"))
+WINDOW_MINUTES = 5
+
+dbutils.widgets.text("hours", "")
+HOURS = dbutils.widgets.get("hours").strip()
+N_WINDOWS = int(HOURS) * 60 // WINDOW_MINUTES if HOURS else 1
 
 spark.sql(f"USE CATALOG {CATALOG}")
 spark.sql(f"USE SCHEMA {SCHEMA}")
@@ -77,7 +80,7 @@ if not spark.catalog.tableExists("a7_bronze_drivers"):
 # COMMAND ----------
 
 # MAGIC %md
-# MAGIC ## 配送実績（1 時間ごとに追記）
+# MAGIC ## 配送実績（5 分ごとに追記）
 # MAGIC
 # MAGIC | 列 | 内容 |
 # MAGIC |---|---|
@@ -106,19 +109,19 @@ SIZE_WEIGHTS = [50, 35, 15]
 WEIGHT_RANGE = {"S": (0.2, 2.0), "M": (2.0, 10.0), "L": (10.0, 25.0)}
 
 now = datetime.now(timezone.utc).replace(tzinfo=None)
-latest_end = now.replace(minute=0, second=0, microsecond=0)
+latest_end = now.replace(minute=now.minute - now.minute % WINDOW_MINUTES, second=0, microsecond=0)
 
 rnd = random.Random()
 depot_ids = [d[0] for d in DEPOTS]
 
 shipments = []
-for h in range(HOURS, 0, -1):
-    window_start = latest_end - timedelta(hours=h)
-    batch_id = window_start.strftime("%Y%m%d%H")
-    for i in range(rnd.randint(400, 600)):
+for w in range(N_WINDOWS, 0, -1):
+    window_start = latest_end - timedelta(minutes=WINDOW_MINUTES * w)
+    batch_id = window_start.strftime("%Y%m%d%H%M")
+    for i in range(rnd.randint(35, 50)):
         depot_id = rnd.choices(depot_ids, weights=DEPOT_WEIGHTS)[0]
         size = rnd.choices(SIZES, weights=SIZE_WEIGHTS)[0]
-        completed_ts = window_start + timedelta(seconds=rnd.randint(0, 3599))
+        completed_ts = window_start + timedelta(seconds=rnd.randint(0, WINDOW_MINUTES * 60 - 1))
         pickup_ts = completed_ts - timedelta(minutes=rnd.randint(30, 360))
         late = rnd.random() < DEPOT_DELAY_RATE[depot_id]
         if late:
@@ -127,7 +130,7 @@ for h in range(HOURS, 0, -1):
             promised_ts = completed_ts + timedelta(minutes=rnd.randint(0, 120))
         shipments.append(
             (
-                f"S{batch_id}{i:04d}",
+                f"S{batch_id}{i:03d}",
                 depot_id,
                 f"{depot_id}-{rnd.randint(1, DRIVERS_PER_DEPOT):03d}",
                 size,
@@ -142,4 +145,4 @@ for h in range(HOURS, 0, -1):
 df = spark.createDataFrame(shipments, SHIPMENT_SCHEMA).withColumn("_ingested_at", F.current_timestamp())
 df.write.mode("append").saveAsTable("a7_bronze_shipments")
 
-print(f"直近 {HOURS} 時間分、{len(shipments)} 件を a7_bronze_shipments に追記しました")
+print(f"{latest_end - timedelta(minutes=WINDOW_MINUTES * N_WINDOWS):%Y-%m-%d %H:%M} 〜 {latest_end:%H:%M}（UTC）の {len(shipments)} 件を a7_bronze_shipments に追記しました")
