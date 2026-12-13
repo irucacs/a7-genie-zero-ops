@@ -1,0 +1,75 @@
+bundle:
+  name: a7_delivery_pipeline
+
+variables:
+  a7_git_url:
+    default: https://github.com/irucacs/a7-genie-zero-ops
+  a7_git_branch:
+    default: main
+
+targets:
+  dev:
+    default: true
+    mode: production
+    workspace:
+      host: https://fevm-demo-hatakeyama.cloud.databricks.com
+      root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}
+
+resources:
+  jobs:
+    # 上流：配送管理システムからの取り込み（毎時）
+    a7_ingest_job:
+      name: a7_ingest_shipments_job
+      description: 配送管理システムから 1 時間分の配送実績を取り込み、a7_bronze_shipments に追記する
+      git_source:
+        git_url: ${var.a7_git_url}
+        git_provider: gitHub
+        git_branch: ${var.a7_git_branch}
+      schedule:
+        quartz_cron_expression: "0 5 * * * ?"
+        timezone_id: Asia/Tokyo
+        pause_status: UNPAUSED
+      max_concurrent_runs: 1
+      parameters:
+        - name: hours
+          default: "1"
+      tasks:
+        - task_key: a7_ingest_shipments
+          notebook_task:
+            notebook_path: src/a7_ingest/a7_01_ingest_shipments
+            source: GIT
+            base_parameters:
+              hours: "{{job.parameters.hours}}"
+
+    # 下流：整形と集計（bronze が更新されたら実行）
+    a7_transform_job:
+      name: a7_transform_delivery_job
+      description: a7_bronze_shipments から silver・gold を作り直す
+      git_source:
+        git_url: ${var.a7_git_url}
+        git_provider: gitHub
+        git_branch: ${var.a7_git_branch}
+      trigger:
+        pause_status: UNPAUSED
+        table_update:
+          table_names:
+            - demo_hatakeyama_catalog.a7_genie_zero_ops.a7_bronze_shipments
+          condition: ANY_UPDATED
+      max_concurrent_runs: 1
+      tasks:
+        - task_key: a7_silver_deliveries
+          notebook_task:
+            notebook_path: src/a7_transform/a7_02_silver_deliveries
+            source: GIT
+        - task_key: a7_gold_depot_daily
+          depends_on:
+            - task_key: a7_silver_deliveries
+          notebook_task:
+            notebook_path: src/a7_transform/a7_03_gold_depot_daily
+            source: GIT
+        - task_key: a7_gold_region_volume
+          depends_on:
+            - task_key: a7_silver_deliveries
+          notebook_task:
+            notebook_path: src/a7_transform/a7_04_gold_region_volume
+            source: GIT
