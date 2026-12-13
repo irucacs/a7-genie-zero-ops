@@ -55,7 +55,6 @@ INNER JOIN a7_bronze_drivers AS r
   ON s.driver_id = r.driver_id
 
 WHERE s.weight_kg > 0
-  AND s.status = 'delivered'
 
 QUALIFY ROW_NUMBER() OVER (
   PARTITION BY s.shipment_id
