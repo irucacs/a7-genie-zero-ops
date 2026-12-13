@@ -33,7 +33,7 @@ SELECT
   -- ドライバー
   s.driver_id,
   r.employment_type,
-  r.vehicle_type
+  r.vehicle_type,
 
   -- 荷物
   s.package_size,
@@ -60,3 +60,4 @@ QUALIFY ROW_NUMBER() OVER (
   PARTITION BY s.shipment_id
   ORDER BY s._ingested_at DESC
 ) = 1;
+
