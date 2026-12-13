@@ -60,5 +60,5 @@ WHERE s.weight_kg > 0
 QUALIFY ROW_NUMBER() OVER (
   PARTITION BY s.shipment_id
   ORDER BY s._ingested_at DESC
-) = 1;
+) = 0;
 
