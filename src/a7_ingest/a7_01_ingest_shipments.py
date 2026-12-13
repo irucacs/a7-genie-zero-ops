@@ -142,14 +142,11 @@ for w in range(N_WINDOWS, 0, -1):
             )
         )
 
-# 障害注入テスト：上流だけ重量列の命名を変更する。
-# 下流は旧名 weight_kg を参照するため、列解決エラーになる想定。
-# 実行前に、検証用テーブルの列名も対応する移行手順で変更すること。
 df = (
     spark.createDataFrame(shipments, SHIPMENT_SCHEMA)
-    .withColumnRenamed("weight_kg", "package_weight_kg")
     .withColumn("_ingested_at", F.current_timestamp())
 )
 df.write.mode("append").saveAsTable("a7_bronze_shipments")
 
 print(f"{latest_end - timedelta(minutes=WINDOW_MINUTES * N_WINDOWS):%Y-%m-%d %H:%M} 〜 {latest_end:%H:%M}（UTC）の {len(shipments)} 件を a7_bronze_shipments に追記しました")
+
